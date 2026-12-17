@@ -10,6 +10,7 @@ export type Task = {
 	id: string;
 	name: string;
 	done: number | null;
+	doneOrder?: number;
 	deleted: number | null;
 	before?: string;
 	after?: string;
@@ -21,10 +22,11 @@ export function createTask(name: string): Task {
 }
 export const active = (list: Task[]) =>
 	list.filter((t) => !t.done && !t.deleted);
+// Без ручной сортировки новые и ранее сохранённые задачи идут по дате.
+const doneRank = (task: Task) => task.doneOrder ?? Number(task.done);
+const byCompletion = (a: Task, b: Task) => doneRank(b) - doneRank(a);
 export const completed = (list: Task[]) =>
-	list
-		.filter((t) => t.done && !t.deleted)
-		.sort((a, b) => Number(b.done) - Number(a.done));
+	list.filter((t) => t.done && !t.deleted).sort(byCompletion);
 export const removed = (list: Task[]) =>
 	list
 		.filter((t) => t.deleted)
@@ -60,16 +62,29 @@ export function restore(list: Task[], id: string) {
 export function toggle(list: Task[], id: string) {
 	const t = list.find((t) => t.id === id);
 	if (!t || t.deleted) return list;
-	if (t.done) return insertBack(list, { ...t, done: null });
+	if (t.done)
+		return insertBack(list, { ...t, done: null, doneOrder: undefined });
 	return list.map((item) =>
 		item === t ? { ...remember(list, t), done: Date.now() } : item,
 	);
 }
 export function move(list: Task[], from: string, to: string) {
-	const items = active(list);
+	const isDone = !!list.find((t) => t.id === from)?.done;
+	const items = isDone ? completed(list) : active(list);
 	const i = items.findIndex((t) => t.id === from);
 	const j = items.findIndex((t) => t.id === to);
 	if (i < 0 || j < 0 || i === j) return list;
 	items.splice(j, 0, items.splice(i, 1)[0]);
-	return items.concat(list.filter((t) => t.done || t.deleted));
+	if (!isDone) return items.concat(list.filter((t) => t.done || t.deleted));
+	// Сохраняем места удалённых задач до восстановления. Новые завершения
+	// получают приоритет по времени над всеми ручными позициями.
+	const slots = list.filter((t) => t.done).sort(byCompletion);
+	let cursor = 0;
+	const ranks = new Map(
+		slots.map((slot, index) => [
+			slot.deleted ? slot.id : items[cursor++].id,
+			-index,
+		]),
+	);
+	return list.map((t) => (t.done ? { ...t, doneOrder: ranks.get(t.id) } : t));
 }

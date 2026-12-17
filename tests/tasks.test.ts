@@ -9,7 +9,15 @@ test("нормализация названия и предел в 255 граф�
 	assert.equal(titleOf(title), title);
 	assert.equal(titleOf(`${title}!`), "");
 });
-import { createTask, toggle, trash, restore, move, active } from "../src/tasks";
+import {
+	createTask,
+	toggle,
+	trash,
+	restore,
+	move,
+	active,
+	completed,
+} from "../src/tasks";
 test("после перестановки восстановление идёт перед следующим соседом", () => {
 	const list = ["А", "Б", "В"].map((name) => createTask(name));
 	const deleted = trash(list, list[1].id);
@@ -30,5 +38,31 @@ test("одноимённые задачи независимы, корзина �
 	assert.deepEqual(
 		active(toggle(back, id)).map((t) => t.id),
 		list.map((t) => t.id),
+	);
+});
+
+test("ручной порядок выполненных сохраняет даты и не меняет активные задачи", () => {
+	const [a, b, c, d] = ["А", "Б", "В", "Г"].map(createTask);
+	const list = [a, { ...b, done: 100 }, c, { ...d, done: 200 }];
+	assert.deepEqual(
+		completed(list).map((t) => t.id),
+		[d.id, b.id],
+	);
+	const sorted = move(list, b.id, d.id);
+	assert.deepEqual(
+		completed(sorted).map((t) => t.done),
+		[100, 200],
+	);
+	assert.deepEqual(active(sorted), [a, c]);
+	assert.equal(move(sorted, b.id, a.id), sorted);
+	const restored = restore(trash(sorted, b.id), b.id);
+	assert.deepEqual(
+		completed(restored).map((t) => t.id),
+		[b.id, d.id],
+	);
+	const again = toggle(toggle(sorted, d.id), d.id);
+	assert.deepEqual(
+		completed(again).map((t) => t.id),
+		[d.id, b.id],
 	);
 });

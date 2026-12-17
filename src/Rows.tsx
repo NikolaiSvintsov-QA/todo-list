@@ -6,6 +6,8 @@ import {
 	useRef,
 } from "react";
 import {
+	ArrowUp,
+	ArrowDown,
 	Check,
 	Ellipsis,
 	GripVertical,
@@ -22,15 +24,18 @@ import {
 	pointerWithin,
 } from "@dnd-kit/core";
 import {
+	arrayMove,
 	SortableContext,
 	useSortable,
 	verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { type Task, move as previewMove } from "./tasks";
+import type { Task } from "./tasks";
 
 type Controls = {
 	menu: string | null;
+	adjacent: (task: Task, step: number) => Task | undefined;
+	move: (from: string, to: string) => void;
 	open: (id: string | null) => void;
 	edit: (task: Task) => void;
 	toggle: (id: string) => void;
@@ -47,6 +52,8 @@ export function Row({
 	grip?: ReactNode;
 }) {
 	const expanded = c.menu === t.id;
+	const above = expanded && !t.deleted ? c.adjacent(t, -1) : undefined;
+	const below = expanded && !t.deleted ? c.adjacent(t, 1) : undefined;
 	return (
 		<div className={expanded ? "task expanded" : "task"}>
 			<div className="row">
@@ -105,6 +112,18 @@ export function Row({
 						<button type="button" onClick={() => c.edit(t)}>
 							<Pencil />
 							Редактировать
+						</button>
+					)}
+					{above && (
+						<button type="button" onClick={() => c.move(t.id, above.id)}>
+							<ArrowUp />
+							Переместить выше
+						</button>
+					)}
+					{below && (
+						<button type="button" onClick={() => c.move(t.id, below.id)}>
+							<ArrowDown />
+							Переместить ниже
 						</button>
 					)}
 					<button type="button" className="danger" onClick={() => c.remove(t)}>
@@ -196,15 +215,13 @@ type ListProps = {
 	controls: Controls;
 	editing?: string;
 	editor: ReactNode;
-	move: (from: string, to: string) => void;
 };
-export function ActiveRows({
+export function SortableRows({
 	items,
 	disabled,
 	controls,
 	editing,
 	editor,
-	move,
 }: ListProps) {
 	const sensors = useSensors(
 		useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -212,9 +229,15 @@ export function ActiveRows({
 	const [pending, setPending] = useState<{ from: string; to: string } | null>(
 		null,
 	);
-	const ordered = pending
-		? previewMove(items, pending.from, pending.to)
-		: items;
+	const { move } = controls;
+	const fromIndex = pending
+		? items.findIndex((t) => t.id === pending.from)
+		: -1;
+	const toIndex = pending ? items.findIndex((t) => t.id === pending.to) : -1;
+	const ordered =
+		fromIndex >= 0 && toIndex >= 0
+			? arrayMove(items, fromIndex, toIndex)
+			: items;
 	function keyboard(event: KeyboardEvent<HTMLButtonElement>, id: string) {
 		const key = event.key;
 		if (key === " " || key === "Enter") {

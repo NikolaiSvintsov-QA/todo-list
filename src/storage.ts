@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { type Task, titleOf } from "./tasks";
 
-type Data = { tasks: Task[]; collapsed: boolean };
+type Data = { tasks: Task[]; collapsed: boolean; revision?: number };
 const key = "task-list:v1";
 const initial: Data = { tasks: [], collapsed: false };
 
@@ -11,6 +11,11 @@ export function decode(raw: string | null): Data {
 	const ids = new Set<string>();
 	const date = (v: unknown) =>
 		v === null || (typeof v === "number" && Number.isSafeInteger(v) && v > 0);
+	if (
+		data?.revision !== undefined &&
+		(!Number.isSafeInteger(data.revision) || data.revision < 0)
+	)
+		throw new Error("Версия списка");
 	if (typeof data?.collapsed !== "boolean" || !Array.isArray(data.tasks))
 		throw new Error("Формат списка");
 	for (const t of data.tasks) {
@@ -22,6 +27,8 @@ export function decode(raw: string | null): Data {
 			!t.name ||
 			titleOf(t.name) !== t.name ||
 			!date(t.done) ||
+			(t.doneOrder !== undefined &&
+				(!t.done || !Number.isSafeInteger(t.doneOrder) || t.doneOrder > 0)) ||
 			!date(t.deleted)
 		)
 			throw new Error("Формат задачи");
@@ -126,21 +133,13 @@ export function useList() {
 	const state = useRef(snapshot);
 	const pending = useRef("interrupted" in snapshot);
 	const writing = useRef(false);
+	const lastWrite = useRef<{ base: string | null; revision: number } | null>(
+		null,
+	);
 	const publish = useCallback((next: typeof snapshot) => {
 		state.current = next;
 		setSnapshot(next);
 	}, []);
-	useEffect(() => {
-		function sync(e: StorageEvent) {
-			if ((e.key === key || e.key === null) && !pending.current) {
-				const fresh = read();
-				publish(fresh.error ? { ...state.current, error: fresh.error } : fresh);
-			}
-		}
-		window.addEventListener("storage", sync);
-		return () => window.removeEventListener("storage", sync);
-	}, [publish]);
-
 	const save = useCallback(
 		(data: Data, retry = false) => {
 			const previous = state.current;
@@ -183,8 +182,10 @@ export function useList() {
 					next = merged;
 				}
 				try {
-					const raw = JSON.stringify(next);
+					const revision = (fresh.data.revision ?? 0) + 1;
+					const raw = JSON.stringify({ ...next, revision });
 					localStorage.setItem(key, raw);
+					lastWrite.current = { base: fresh.raw, revision };
 					clearInterrupted();
 					pending.current = false;
 					writing.current = false;
@@ -210,6 +211,29 @@ export function useList() {
 		},
 		[publish],
 	);
+	useEffect(() => {
+		function sync(e: StorageEvent) {
+			if ((e.key !== key && e.key !== null) || pending.current) return;
+			const fresh = read();
+			if (fresh.error) {
+				publish({ ...state.current, error: fresh.error });
+				return;
+			}
+			if (fresh.raw === state.current.raw) return;
+			const last = lastWrite.current;
+			lastWrite.current = null;
+			// Две вкладки могут прочесть один снимок до доставки события storage.
+			// Если они создали одну и ту же версию, повторяем слияние от общего предка.
+			if (last && fresh.data.revision === last.revision) {
+				state.current = { ...state.current, raw: last.base };
+				save(state.current.data);
+				return;
+			}
+			publish(fresh);
+		}
+		window.addEventListener("storage", sync);
+		return () => window.removeEventListener("storage", sync);
+	}, [publish, save]);
 	useEffect(() => {
 		if ("interrupted" in state.current && !state.current.error)
 			save(state.current.data);

@@ -272,3 +272,74 @@ test("разделы сохраняют положение заголовка и
 		}
 	}
 });
+
+test("порядок выполненных общий для двух разделов, мыши, меню и клавиатуры", async ({
+	page,
+}) => {
+	await seed(page, 4);
+	for (const i of [1, 2, 3])
+		await page.getByRole("checkbox", { name: `Задача ${i}` }).click();
+	const done = page.locator(".name.done");
+	const grip = (n: number) =>
+		page.getByRole("button", { name: `Переместить: Задача ${n}` });
+	await expect(done).toHaveText(["Задача 3", "Задача 2", "Задача 1"]);
+	const start = await grip(1).boundingBox();
+	const end = await grip(3).boundingBox();
+	if (!start || !end) throw Error("Нет ручек выполненных задач");
+	await page.mouse.move(start.x + 12, start.y + 18);
+	await page.mouse.down();
+	await page.mouse.move(start.x + 12, start.y + 6);
+	await expect(page.locator(".dragging")).toBeVisible();
+	await page.mouse.move(end.x + 12, end.y + 18, { steps: 10 });
+	await expect(page.locator(".drop-before")).toHaveText("Задача 3");
+	await page.mouse.up();
+	await expect(done).toHaveText(["Задача 1", "Задача 3", "Задача 2"]);
+	await expect(page.locator("main .name").first()).toHaveText("Задача 4");
+	await page.getByRole("link", { name: /Выполненные/ }).click();
+	await page.reload();
+	await expect(done).toHaveText(["Задача 1", "Задача 3", "Задача 2"]);
+	await grip(3).press("Space");
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("Space");
+	await expect(done).toHaveText(["Задача 1", "Задача 2", "Задача 3"]);
+	await page.setViewportSize({ width: 320, height: 640 });
+	await page.getByRole("button", { name: "Действия: Задача 1" }).click();
+	await expect(page.getByText("Переместить выше")).toHaveCount(0);
+	await page.getByText("Переместить ниже").click();
+	await page.goto("/");
+	await expect(done).toHaveText(["Задача 2", "Задача 1", "Задача 3"]);
+	await page.getByRole("button", { name: "Действия: Задача 3" }).click();
+	await page.getByText("Переместить выше").click();
+	await expect(done).toHaveText(["Задача 2", "Задача 3", "Задача 1"]);
+});
+
+test("одинаковый номер версии в разных вкладках не затирает соседнюю задачу", async ({
+	page,
+	context,
+}) => {
+	await seed(page, 2);
+	const other = await context.newPage();
+	await other.goto("/");
+	const key = "task-list:v1";
+	const initial = await other.evaluate(
+		(k) => JSON.parse(localStorage.getItem(k) ?? "{}"),
+		key,
+	);
+	await page.getByRole("checkbox", { name: "Задача 1" }).click();
+	const saved = () =>
+		page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "{}"), key);
+	await expect.poll(async () => (await saved()).revision).toBe(1);
+	// Имитируем запись второй вкладки до получения первой версии.
+	initial.tasks[1].name = "Новая запись";
+	await other.evaluate(
+		({ key, initial }) =>
+			localStorage.setItem(key, JSON.stringify({ ...initial, revision: 1 })),
+		{ key, initial },
+	);
+	await expect.poll(async () => (await saved()).revision).toBe(2);
+	await page.reload();
+	await expect(page.getByRole("checkbox", { name: "Задача 1" })).toBeChecked();
+	await expect(
+		page.getByRole("checkbox", { name: "Новая запись" }),
+	).toBeVisible();
+});

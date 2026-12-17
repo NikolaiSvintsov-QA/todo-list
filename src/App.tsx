@@ -10,7 +10,7 @@ import {
 	AlertCircle,
 } from "lucide-react";
 import { Brand, Navigation, currentSection, sections } from "./Navigation";
-import { ActiveRows, Row } from "./Rows";
+import { SortableRows, Row } from "./Rows";
 import { Editor } from "./Editor";
 import { useList } from "./storage";
 import {
@@ -125,6 +125,14 @@ export function App() {
 	const controls = {
 		menu,
 		open: setMenu,
+		adjacent: (task: Task, step: number) => {
+			const group = task.done ? done : todo;
+			return group[group.indexOf(task) + step];
+		},
+		move: (from: string, to: string) => {
+			setMenu(null);
+			update((list) => move(list, from, to));
+		},
 		edit: (t: Task) => {
 			setAdding(false);
 			setMenu(null);
@@ -156,6 +164,12 @@ export function App() {
 				cancel={() => setEditing(null)}
 			/>
 		) : null;
+	const rowProps = {
+		disabled: !!editing && (!titleOf(text) || !!conflict),
+		controls,
+		editing: editor ? editing?.id : undefined,
+		editor,
+	};
 	const emptyText = allDone
 		? "Все задачи выполнены!"
 		: [
@@ -292,16 +306,7 @@ export function App() {
 						{emptyText}
 					</div>
 				)}
-				{section < 2 && (
-					<ActiveRows
-						items={todo}
-						disabled={!!editing && (!titleOf(text) || !!conflict)}
-						controls={controls}
-						editing={editor ? editing?.id : undefined}
-						editor={editor}
-						move={(from, to) => update((list) => move(list, from, to))}
-					/>
-				)}
+				{section < 2 && <SortableRows items={todo} {...rowProps} />}
 				{section === 0 && done.length > 0 && (
 					<button
 						type="button"
@@ -313,14 +318,9 @@ export function App() {
 						Выполненные ({done.length})
 					</button>
 				)}
-				{(section === 2 || (section === 0 && !collapsed)) &&
-					done.map((t) =>
-						t.id === editing?.id && editor ? (
-							editor
-						) : (
-							<Row key={t.id} task={t} controls={controls} />
-						),
-					)}
+				{(section === 2 || (section === 0 && !collapsed)) && (
+					<SortableRows items={done} {...rowProps} />
+				)}
 				{section === 3 &&
 					bin.map((t) => <Row key={t.id} task={t} controls={controls} />)}
 			</main>
