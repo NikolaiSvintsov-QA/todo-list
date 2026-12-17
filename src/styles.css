@@ -310,12 +310,28 @@ main > .add {
 	border-radius: 8px;
 	box-shadow: 0 5px 20px #17382c22;
 }
-.dragging:after {
+.grip:disabled {
+	cursor: not-allowed;
+	opacity: 0.45;
+}
+.drop-before,
+.drop-after {
+	position: relative;
+}
+.drop-before::after,
+.drop-after::after,
+.keyboard-drag::after {
 	content: "";
 	position: absolute;
 	inset: 0 0 auto;
+	pointer-events: none;
+	z-index: 5;
 	height: 2px;
 	background: var(--accent);
+}
+.drop-after::after {
+	top: auto;
+	bottom: 0;
 }
 .editor,
 .conflict,

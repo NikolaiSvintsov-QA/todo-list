@@ -55,7 +55,9 @@ export function App() {
 		editing &&
 		original &&
 		!original.deleted &&
-		(section === 0 || section === (original.done ? 2 : 1));
+		(section === 0
+			? !original.done || !collapsed
+			: section === (original.done ? 2 : 1));
 	function navigate(i: number) {
 		if (currentSection() !== i) history.pushState(null, "", sections[i].path);
 		setSection(i);
@@ -293,6 +295,7 @@ export function App() {
 				{section < 2 && (
 					<ActiveRows
 						items={todo}
+						disabled={!!editing && (!titleOf(text) || !!conflict)}
 						controls={controls}
 						editing={editor ? editing?.id : undefined}
 						editor={editor}

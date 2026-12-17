@@ -120,11 +120,13 @@ function SortableRow({
 	task,
 	controls,
 	position,
+	disabled,
 	onKeyDown,
 }: {
 	task: Task;
 	controls: Controls;
 	position?: number;
+	disabled: boolean;
 	onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
 	const grip = useRef<HTMLButtonElement>(null);
@@ -139,39 +141,58 @@ function SortableRow({
 		transform,
 		transition,
 		isDragging,
-	} = useSortable({ id: task.id });
+		isOver,
+		activeIndex,
+		index,
+	} = useSortable({ id: task.id, disabled });
+	const marker =
+		!isOver || isDragging || activeIndex < 0
+			? undefined
+			: activeIndex < index
+				? "drop-after"
+				: "drop-before";
 	return (
-		<div
-			ref={setNodeRef}
-			className={isDragging || position !== undefined ? "dragging" : ""}
-			style={{ transform: CSS.Translate.toString(transform), transition }}
-		>
-			<Row
-				task={task}
-				controls={controls}
-				grip={
-					<button
-						type="button"
-						ref={(node) => {
-							grip.current = node;
-							setActivatorNodeRef(node);
-						}}
-						{...attributes}
-						{...listeners}
-						onKeyDown={onKeyDown}
-						aria-pressed={position !== undefined || isDragging}
-						aria-label={`Переместить: ${task.name}`}
-						className="icon grip"
-					>
-						<GripVertical />
-					</button>
+		<div className={marker}>
+			<div
+				ref={setNodeRef}
+				className={
+					position !== undefined
+						? "dragging keyboard-drag"
+						: isDragging
+							? "dragging"
+							: ""
 				}
-			/>
+				style={{ transform: CSS.Translate.toString(transform), transition }}
+			>
+				<Row
+					task={task}
+					controls={controls}
+					grip={
+						<button
+							type="button"
+							ref={(node) => {
+								grip.current = node;
+								setActivatorNodeRef(node);
+							}}
+							{...attributes}
+							{...listeners}
+							disabled={disabled}
+							onKeyDown={onKeyDown}
+							aria-pressed={position !== undefined || isDragging}
+							aria-label={`Переместить: ${task.name}`}
+							className="icon grip"
+						>
+							<GripVertical />
+						</button>
+					}
+				/>
+			</div>
 		</div>
 	);
 }
 type ListProps = {
 	items: Task[];
+	disabled: boolean;
 	controls: Controls;
 	editing?: string;
 	editor: ReactNode;
@@ -179,6 +200,7 @@ type ListProps = {
 };
 export function ActiveRows({
 	items,
+	disabled,
 	controls,
 	editing,
 	editor,
@@ -232,7 +254,7 @@ export function ActiveRows({
 				controls.open(null);
 			}}
 			onDragEnd={({ active, over }) => {
-				if (over && active.id !== over.id)
+				if (!disabled && over && active.id !== over.id)
 					move(String(active.id), String(over.id));
 			}}
 		>
@@ -248,6 +270,7 @@ export function ActiveRows({
 						) : (
 							<SortableRow
 								key={t.id}
+								disabled={disabled}
 								task={t}
 								controls={controls}
 								position={pending?.from === t.id ? index : undefined}

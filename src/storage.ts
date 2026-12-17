@@ -43,10 +43,82 @@ function read() {
 	}
 }
 
+// Если вкладки изменили разные задачи, переносим локальные изменения
+// на последнюю сохранённую версию. Спорные изменения не перезаписываем.
+export function mergeLists(base: Data, local: Data, remote: Data): Data | null {
+	const byId = (data: Data) =>
+		new Map(data.tasks.map((task) => [task.id, task]));
+	const before = byId(base),
+		ours = byId(local),
+		theirs = byId(remote);
+	const equal = (a?: Task, b?: Task) => JSON.stringify(a) === JSON.stringify(b);
+	const merged = new Map(theirs);
+	for (const id of new Set([...before.keys(), ...ours.keys()])) {
+		const old = before.get(id),
+			next = ours.get(id),
+			saved = theirs.get(id);
+		if (equal(old, next)) continue;
+		if (!equal(old, saved) && !equal(next, saved)) return null;
+		if (next) merged.set(id, next);
+		else merged.delete(id);
+	}
+	const common = (data: Data) =>
+		data.tasks
+			.map((t) => t.id)
+			.filter((id) => before.has(id) && ours.has(id) && theirs.has(id));
+	const order = (data: Data) => JSON.stringify(common(data));
+	const localOrder = order(local);
+	const original = order(base);
+	const remoteOrder = order(remote);
+	if (
+		localOrder !== original &&
+		remoteOrder !== original &&
+		localOrder !== remoteOrder
+	)
+		return null;
+	const primary = localOrder === original ? remote : local;
+	const secondary = primary === local ? remote : local;
+	const ids = new Set(
+		[...secondary.tasks.filter((t) => !before.has(t.id)), ...primary.tasks].map(
+			(t) => t.id,
+		),
+	);
+	const tasks = Array.from(ids).flatMap((id) => merged.get(id) ?? []);
+	return {
+		tasks,
+		collapsed:
+			local.collapsed === base.collapsed ? remote.collapsed : local.collapsed,
+	};
+}
+
+// При мгновенной перезагрузке браузер отменяет ожидание Web Lock.
+// Передаём новой странице только уже подтверждённое действие этой вкладки.
+const interruptedKey = `${key}:interrupted`;
+function resume() {
+	try {
+		const saved = sessionStorage.getItem(interruptedKey);
+		if (saved) {
+			const { raw, data } = JSON.parse(saved);
+			if (raw !== null && typeof raw !== "string") return read();
+			decode(raw);
+			return {
+				data: decode(JSON.stringify(data)),
+				raw: raw as string | null,
+				error: "",
+				interrupted: true,
+			};
+		}
+	} catch {
+		/* Хранилище вкладки может быть недоступно. */
+	}
+	return read();
+}
+
 export function useList() {
-	const [snapshot, setSnapshot] = useState(read);
+	const [snapshot, setSnapshot] = useState(resume);
 	const state = useRef(snapshot);
-	const pending = useRef(false);
+	const pending = useRef("interrupted" in snapshot);
+	const writing = useRef(false);
 	const publish = useCallback((next: typeof snapshot) => {
 		state.current = next;
 		setSnapshot(next);
@@ -58,36 +130,89 @@ export function useList() {
 				publish(fresh.error ? { ...state.current, error: fresh.error } : fresh);
 			}
 		}
+		function suspend() {
+			if (!writing.current) return;
+			try {
+				const { raw, data } = state.current;
+				sessionStorage.setItem(interruptedKey, JSON.stringify({ raw, data }));
+			} catch {
+				/* Страница уже закрывается. */
+			}
+		}
 		window.addEventListener("storage", sync);
-		return () => window.removeEventListener("storage", sync);
+		window.addEventListener("pagehide", suspend);
+		return () => {
+			window.removeEventListener("storage", sync);
+			window.removeEventListener("pagehide", suspend);
+		};
 	}, [publish]);
 
-	function save(data: Data, retry = false) {
-		const previous = state.current;
-		pending.current = true;
-		function fail(error: string) {
-			publish({ ...previous, data, error });
-		}
-		if (previous.error && !retry) return fail(previous.error);
-		const fresh = read();
-		if (fresh.error) return fail(fresh.error);
-		if (fresh.raw !== previous.raw)
-			return fail(
-				"Список изменился в другом окне. Сохранённая версия защищена.",
-			);
-		try {
-			const raw = JSON.stringify(data);
-			localStorage.setItem(key, raw);
-			pending.current = false;
-			publish({ data, raw, error: "" });
-		} catch (e) {
-			fail(
-				e instanceof DOMException && e.name === "QuotaExceededError"
-					? "В хранилище нет места."
-					: "Запись в хранилище недоступна.",
-			);
-		}
-	}
+	const save = useCallback(
+		(data: Data, retry = false) => {
+			const previous = state.current;
+			pending.current = true;
+			publish({ ...previous, data });
+			if (writing.current || (previous.error && !retry)) return;
+			writing.current = true;
+			function fail(error: string) {
+				writing.current = false;
+				publish({ ...state.current, error });
+			}
+			function commit() {
+				const fresh = read();
+				if (fresh.error) return fail(fresh.error);
+				const current = state.current;
+				let next = current.data;
+				if (fresh.raw !== current.raw) {
+					let base: Data;
+					try {
+						base = decode(current.raw);
+					} catch {
+						return fail("Сохранённые данные изменились.");
+					}
+					const merged = mergeLists(base, next, fresh.data);
+					if (!merged)
+						return fail(
+							"Конфликт изменений в двух вкладках. Скопируйте свои правки перед обновлением страницы.",
+						);
+					next = merged;
+				}
+				try {
+					const raw = JSON.stringify(next);
+					localStorage.setItem(key, raw);
+					try {
+						sessionStorage.removeItem(interruptedKey);
+					} catch {
+						/* Основная запись уже выполнена. */
+					}
+					pending.current = false;
+					writing.current = false;
+					publish({ data: next, raw, error: "" });
+				} catch (e) {
+					fail(
+						e instanceof DOMException && e.name === "QuotaExceededError"
+							? "В хранилище нет места."
+							: "Запись в хранилище недоступна.",
+					);
+				}
+			}
+			// Все действия до выдачи блокировки уже отражены в state.current.
+			try {
+				if (navigator.locks)
+					void navigator.locks
+						.request(key, commit)
+						.catch(() => fail("Не удалось получить доступ к записи."));
+				else commit();
+			} catch {
+				fail("Запись в хранилище недоступна.");
+			}
+		},
+		[publish],
+	);
+	useEffect(() => {
+		if ("interrupted" in state.current && !state.current.error)
+			save(state.current.data);
+	}, [save]);
 	function retry() {
 		if (!pending.current) {
 			const fresh = read();

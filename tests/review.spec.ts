@@ -88,3 +88,134 @@ test("при нехватке места сохранённый список о�
 		page.getByRole("checkbox", { name: "Задача 1" }),
 	).not.toBeChecked();
 });
+
+test("свёрнутая группа не скрывает редактор при завершении в другой вкладке", async ({
+	page,
+	context,
+}) => {
+	await seed(page, 2);
+	await page.getByRole("checkbox", { name: "Задача 1" }).click();
+	const group = page.locator(".group");
+	await group.click();
+	await expect(group).toHaveAttribute("aria-expanded", "false");
+	const other = await context.newPage();
+	await other.goto("/");
+	await page.getByText("Задача 2", { exact: true }).click();
+	const field = page.getByRole("textbox");
+	await field.fill("");
+	await other.getByRole("checkbox", { name: "Задача 2" }).click();
+	await expect(group).toContainText("(2)");
+	await expect(field).toBeVisible();
+	await expect(field).toHaveValue("");
+	await field.press("Escape");
+	await expect(field).toHaveCount(0);
+	await group.click();
+	await expect(page.getByRole("checkbox", { name: "Задача 2" })).toBeChecked();
+	await page.getByRole("link", { name: "Корзина" }).click();
+	await expect(page).toHaveURL(/\/trash$/);
+});
+
+test("две вкладки сохраняют независимые правки по очереди", async ({
+	page,
+	context,
+}) => {
+	await seed(page, 2);
+	const other = await context.newPage();
+	await other.goto("/");
+	await other.getByRole("checkbox", { name: "Задача 2" }).waitFor();
+	// Удерживаем блокировку, чтобы обе вкладки начали с одной версии списка.
+	await page.evaluate(
+		() =>
+			new Promise<void>((ready) => {
+				navigator.locks.request(
+					"task-list:v1",
+					() =>
+						new Promise<void>((release) => {
+							window.addEventListener("unlock", () => release(), {
+								once: true,
+							});
+							ready();
+						}),
+				);
+			}),
+	);
+	await Promise.all(
+		[page, other].map((tab, i) =>
+			tab.getByRole("checkbox", { name: `Задача ${i + 1}` }).click(),
+		),
+	);
+	await expect
+		.poll(() =>
+			page.evaluate(
+				async () =>
+					(await navigator.locks.query()).pending?.filter(
+						(lock) => lock.name === "task-list:v1",
+					).length,
+			),
+		)
+		.toBe(2);
+	// Перезагрузка до выдачи блокировки не должна терять вторую правку.
+	await other.reload();
+	await expect(other.getByRole("checkbox", { name: "Задача 2" })).toBeChecked();
+	await page.evaluate(() => window.dispatchEvent(new Event("unlock")));
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					JSON.parse(localStorage.getItem("task-list:v1") ?? "{}").tasks.filter(
+						(t: { done: number | null }) => t.done,
+					).length,
+			),
+		)
+		.toBe(2);
+	for (const tab of [page, other]) {
+		await expect(tab.locator("input:checked")).toHaveCount(2);
+		await expect(tab.getByRole("alert")).toHaveCount(0);
+		await tab.reload();
+		await expect(tab.locator("input:checked")).toHaveCount(2);
+	}
+});
+
+test("при пустой правке ручки заблокированы до отмены", async ({ page }) => {
+	await seed(page, 3);
+	await page.getByText("Задача 1", { exact: true }).click();
+	const field = page.getByRole("textbox");
+	await field.fill("");
+	const grip = page.locator(".grip").first();
+	await expect(grip).toBeDisabled();
+	await grip.dragTo(page.locator(".grip").last());
+	await expect(page.locator(".dragging")).toHaveCount(0);
+	await field.press("Escape");
+	await expect(grip).toBeEnabled();
+	await expect(page.locator("main .name")).toHaveText([
+		"Задача 1",
+		"Задача 2",
+		"Задача 3",
+	]);
+});
+
+test("индикатор привязан к цели и исчезает вне списка", async ({ page }) => {
+	await seed(page, 3);
+	const grips = page.locator(".grip");
+	const start = await grips.first().boundingBox();
+	const end = await grips.last().boundingBox();
+	if (!start || !end) throw Error("Нет ручек");
+	await page.mouse.move(start.x + 10, start.y + 15);
+	await page.mouse.down();
+	await page.mouse.move(start.x + 10, start.y + 5);
+	await expect(page.locator(".dragging")).toBeVisible();
+	await page.mouse.move(end.x + 10, end.y + 14, { steps: 10 });
+	const marker = page.locator(".drop-after");
+	await expect(marker).toHaveText("Задача 3");
+	const box = await marker.boundingBox();
+	await page.mouse.move(end.x + 15, end.y + 22);
+	await expect.poll(() => marker.boundingBox()).toEqual(box);
+	await page.mouse.move(2, 2);
+	await expect(page.locator(".drop-after,.drop-before")).toHaveCount(0);
+	await page.mouse.up();
+	await expect(page.locator("main .name")).toHaveText([
+		"Задача 1",
+		"Задача 2",
+		"Задача 3",
+	]);
+});
