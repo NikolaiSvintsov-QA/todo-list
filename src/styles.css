@@ -290,6 +290,46 @@ main > .add {
 	justify-content: flex-start;
 	font-size: 15px;
 }
+.restore {
+	position: relative;
+	color: var(--accent);
+}
+.restore [role="tooltip"] {
+	position: absolute;
+	z-index: 6;
+	bottom: 100%;
+	left: 50%;
+	transform: translateX(-50%);
+	padding: 6px 10px;
+	background: #20342b;
+	color: white;
+	font-size: 13px;
+	font-weight: 500;
+	white-space: nowrap;
+	border-radius: 7px;
+	box-shadow: 0 3px 10px #13281d1a;
+}
+@media (min-width: 761px) {
+	.restore [role="tooltip"] {
+		left: auto;
+		right: 0;
+		transform: none;
+	}
+}
+@media (min-width: 1200px) {
+	.restore [role="tooltip"] {
+		right: 100%;
+		bottom: 50%;
+		transform: translateY(50%);
+	}
+}
+.clear-trash {
+	border: 1px solid #d88a8e;
+	font-size: 14px;
+	font-weight: 550;
+	gap: 6px;
+	padding: 0 12px;
+}
 .danger,
 .editor p {
 	color: #aa2b31;
@@ -399,10 +439,44 @@ dialog::backdrop {
 	background: #10241d5c;
 }
 .confirm {
-	max-width: min(420px, 92vw);
+	width: min(420px, 92vw);
+	max-width: calc(100% - 32px);
 	border-radius: 16px;
 	padding: 22px;
 	overflow-wrap: anywhere;
+}
+.confirm .buttons {
+	gap: 10px;
+	margin-top: 22px;
+}
+.confirm .buttons button {
+	min-height: 42px;
+	padding: 0 14px;
+	gap: 6px;
+}
+.confirm .cancel {
+	background: #edf1ef;
+	color: #25332c;
+}
+.confirm .cancel:not(:disabled):hover {
+	background: #dfe7e2;
+}
+.confirm .danger {
+	background: #b62933;
+	color: white;
+}
+.confirm .danger:not(:disabled):hover {
+	background: #99212a;
+}
+.confirm #confirm-description {
+	color: #4b5750;
+	font-size: 15px;
+}
+.confirm .purge-name {
+	font-weight: 600;
+	color: #19221f;
+	max-height: 25dvh;
+	overflow: auto;
 }
 .confirm p,
 .conflict p {
@@ -539,6 +613,20 @@ button.danger:hover {
 	}
 	.more {
 		opacity: 1;
+	}
+}
+@media (max-width: 380px) {
+	.confirm {
+		padding: 18px;
+	}
+	.confirm .buttons button {
+		flex: 1 0 100%;
+		min-height: 44px;
+	}
+	.heading .clear-trash {
+		gap: 3px;
+		padding-inline: 5px;
+		font-size: 13px;
 	}
 }
 @media (prefers-reduced-motion: no-preference) {

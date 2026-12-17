@@ -343,3 +343,41 @@ test("одинаковый номер версии в разных вкладк�
 		page.getByRole("checkbox", { name: "Новая запись" }),
 	).toBeVisible();
 });
+
+test("подсказка восстановления и подтверждение удаления одной задачи", async ({
+	page,
+}, info) => {
+	await seed(page, 2);
+	for (const n of [1, 2]) {
+		await page.getByRole("button", { name: `Действия: Задача ${n}` }).click();
+		await page.getByText("Удалить", { exact: true }).click();
+	}
+	await page.goto("/trash");
+	const restore = page.getByRole("button", { name: "Восстановить: Задача 1" });
+	const hint = page.getByRole("tooltip");
+	await restore.hover();
+	await expect(hint).toHaveText("Восстановить");
+	await page.screenshot({ path: info.outputPath("restore.png") });
+	await page.keyboard.press("Escape");
+	await expect(hint).toHaveCount(0);
+	await page.mouse.move(0, 0);
+	await page.keyboard.press("Tab");
+	await restore.focus();
+	await expect(hint).toBeVisible();
+	await page.keyboard.press("Tab");
+	await expect(hint).toHaveCount(0);
+	await page.getByRole("button", { name: "Очистить корзину" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByText("Отмена")).toBeFocused();
+	await page.screenshot({ path: info.outputPath("clear.png") });
+	await page.keyboard.press("Escape");
+	await expect(page.locator("main .name")).toHaveCount(2);
+	await page.setViewportSize({ width: 320, height: 600 });
+	await page.getByRole("button", { name: "Действия: Задача 2" }).click();
+	await page.getByRole("button", { name: "Удалить навсегда" }).click();
+	await expect(dialog.getByText("Задача 2")).toBeVisible();
+	await page.screenshot({ path: info.outputPath("delete-mobile.png") });
+	await dialog.getByText("Удалить навсегда").click();
+	await page.reload();
+	await expect(page.locator("main .name")).toHaveText(["Задача 1"]);
+});

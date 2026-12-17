@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
 	ChevronDown,
 	Menu,
+	X,
 	Plus,
 	Trash2,
 	ClipboardList,
@@ -221,9 +222,10 @@ export function App() {
 					{section === 3 && bin.length > 0 && (
 						<button
 							type="button"
-							className="danger"
+							className="danger clear-trash"
 							onClick={() => setPurge("all")}
 						>
+							<X size={17} aria-hidden="true" />
 							Очистить корзину
 						</button>
 					)}
@@ -327,16 +329,29 @@ export function App() {
 			<dialog
 				ref={confirm}
 				aria-labelledby="confirm-title"
+				aria-describedby="confirm-description"
 				className="confirm"
 				onCancel={() => setPurge(null)}
 			>
 				<h2 id="confirm-title">
 					{purge === "all" ? "Очистить корзину?" : "Удалить задачу навсегда?"}
 				</h2>
-				{purge && purge !== "all" && <p>{purge.name}</p>}Восстановить удалённые
-				данные не получится.
+				<div id="confirm-description">
+					{purge && purge !== "all" && (
+						<p className="purge-name">{purge.name}</p>
+					)}
+					<p>
+						{purge === "all"
+							? "После очистки восстановить задачи нельзя."
+							: "После удаления восстановить задачу нельзя."}
+					</p>
+				</div>
 				<div className="buttons">
-					<button type="button" onClick={() => setPurge(null)}>
+					<button
+						type="button"
+						className="cancel"
+						onClick={() => setPurge(null)}
+					>
 						Отмена
 					</button>
 					<button
@@ -351,6 +366,7 @@ export function App() {
 							setPurge(null);
 						}}
 					>
+						<X size={17} aria-hidden="true" />
 						Удалить навсегда
 					</button>
 				</div>

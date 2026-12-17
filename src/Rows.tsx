@@ -2,6 +2,7 @@ import {
 	type ReactNode,
 	type KeyboardEvent,
 	useState,
+	useEffect,
 	useLayoutEffect,
 	useRef,
 } from "react";
@@ -42,6 +43,42 @@ type Controls = {
 	remove: (task: Task) => void;
 	restore: (id: string) => void;
 };
+function RestoreButton({
+	task,
+	restore,
+}: {
+	task: Task;
+	restore: Controls["restore"];
+}) {
+	const [hint, setHint] = useState(false);
+	useEffect(() => {
+		if (!hint) return;
+		function dismiss(event: globalThis.KeyboardEvent) {
+			if (event.key === "Escape") setHint(false);
+		}
+		window.addEventListener("keydown", dismiss);
+		return () => window.removeEventListener("keydown", dismiss);
+	}, [hint]);
+	return (
+		<button
+			type="button"
+			className="icon restore"
+			aria-label={`Восстановить: ${task.name}`}
+			onPointerEnter={(event) => {
+				if (event.pointerType === "mouse") setHint(true);
+			}}
+			onPointerLeave={() => setHint(false)}
+			onFocus={(event) => {
+				if (event.currentTarget.matches(":focus-visible")) setHint(true);
+			}}
+			onBlur={() => setHint(false)}
+			onClick={() => restore(task.id)}
+		>
+			<Undo2 />
+			{hint && <span role="tooltip">Восстановить</span>}
+		</button>
+	);
+}
 export function Row({
 	task: t,
 	controls: c,
@@ -59,14 +96,7 @@ export function Row({
 			<div className="row">
 				{grip || <span />}
 				{t.deleted ? (
-					<button
-						type="button"
-						className="icon"
-						aria-label={`Восстановить: ${t.name}`}
-						onClick={() => c.restore(t.id)}
-					>
-						<Undo2 />
-					</button>
+					<RestoreButton task={t} restore={c.restore} />
 				) : (
 					<label className="check">
 						<input
