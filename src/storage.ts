@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { type Task, titleOf } from "./tasks";
 
 type Data = { tasks: Task[]; collapsed: boolean; revision?: number };
-const key = "task-list:v1";
+// На GitHub Pages разные проекты одного пользователя делят localStorage.
+const base = import.meta.env?.BASE_URL ?? "/";
+const key = base === "/" ? "task-list:v1" : `${base}task-list:v1`;
 const initial: Data = { tasks: [], collapsed: false };
 
 export function decode(raw: string | null): Data {

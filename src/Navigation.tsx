@@ -1,11 +1,19 @@
 import { useEffect, useRef } from "react";
 import { CircleCheck, CirclePlay, List, Trash2, X, Plus } from "lucide-react";
 
+const base = import.meta.env.BASE_URL;
+function sectionPath(slug: string) {
+	return `${base}${slug}${base === "/" ? "" : "/"}`;
+}
 export const sections = {
-	all: { path: "/", title: "Все задачи", icon: List },
-	active: { path: "/active", title: "Активные", icon: CirclePlay },
-	completed: { path: "/completed", title: "Выполненные", icon: CircleCheck },
-	trash: { path: "/trash", title: "Корзина", icon: Trash2 },
+	all: { path: base, title: "Все задачи", icon: List },
+	active: { path: sectionPath("active"), title: "Активные", icon: CirclePlay },
+	completed: {
+		path: sectionPath("completed"),
+		title: "Выполненные",
+		icon: CircleCheck,
+	},
+	trash: { path: sectionPath("trash"), title: "Корзина", icon: Trash2 },
 } as const;
 export type Section = keyof typeof sections;
 const keys = Object.keys(sections) as Section[];
@@ -15,7 +23,7 @@ export function currentSection() {
 export function Brand() {
 	return (
 		<div className="brand">
-			<img src="/notebook.svg" width="30" height="30" alt="" />
+			<img src={`${base}notebook.svg`} width="30" height="30" alt="" />
 			Список задач
 		</div>
 	);

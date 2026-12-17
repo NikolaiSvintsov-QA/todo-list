@@ -101,7 +101,7 @@ export function App() {
 		}
 		setPurge(null);
 		const target = currentSection();
-		if (!target) history.replaceState(null, "", "/");
+		if (!target) history.replaceState(null, "", sections.all.path);
 		setSection(target ?? "all");
 		setDrawer(false);
 		setMenu(null);
