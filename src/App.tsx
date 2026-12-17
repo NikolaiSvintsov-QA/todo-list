@@ -1,17 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
 	ChevronDown,
 	Menu,
 	X,
 	Plus,
-	Trash2,
 	ClipboardList,
 	CircleCheck,
 	AlertCircle,
 } from "lucide-react";
-import { Brand, Navigation, currentSection, sections } from "./Navigation";
-import { SortableRows, Row } from "./Rows";
+import {
+	type Section,
+	Brand,
+	Navigation,
+	currentSection,
+	sections,
+} from "./Navigation";
+import { TaskRows } from "./Rows";
 import { Editor } from "./Editor";
 import { useList } from "./storage";
 import {
@@ -25,11 +30,33 @@ import {
 	toggle,
 	trash,
 	titleOf,
+	rename,
 } from "./tasks";
+
+function highlight(id: string) {
+	if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+	requestAnimationFrame(() => {
+		const target =
+			document.querySelector(`[data-task="${CSS.escape(id)}"]`) ??
+			document.querySelector('.group[aria-expanded="false"]');
+		target?.animate(
+			[{ backgroundColor: "#c6f0d8" }, { backgroundColor: "transparent" }],
+			{ duration: 480 },
+		);
+	});
+}
 
 export function App() {
 	const { tasks, collapsed, update, fold, error, retry } = useList();
-	const [section, setSection] = useState(() => Math.max(0, currentSection()));
+	const [section, setSection] = useState<Section>(
+		() => currentSection() ?? "all",
+	);
+	const [notice, setNotice] = useState("");
+	useEffect(() => {
+		if (!notice) return;
+		const timeout = setTimeout(() => setNotice(""), 1600);
+		return () => clearTimeout(timeout);
+	}, [notice]);
 	const [drawer, setDrawer] = useState(false);
 	const [menu, setMenu] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
@@ -41,13 +68,14 @@ export function App() {
 	const todo = active(tasks),
 		done = completed(tasks),
 		bin = removed(tasks);
-	const counts = [
-		todo.length + done.length,
-		todo.length,
-		done.length,
-		bin.length,
-	];
-	const allDone = !todo.length && done.length > 0 && section < 2;
+	const counts = {
+		all: todo.length + done.length,
+		active: todo.length,
+		completed: done.length,
+		trash: bin.length,
+	};
+	const showActive = section === "all" || section === "active";
+	const allDone = showActive && !todo.length && done.length > 0;
 	const original = tasks.find((t) => t.id === editing?.id);
 	const conflict =
 		editing &&
@@ -56,23 +84,33 @@ export function App() {
 		editing &&
 		original &&
 		!original.deleted &&
-		(section === 0
+		(section === "all"
 			? !original.done || !collapsed
-			: section === (original.done ? 2 : 1));
-	function navigate(i: number) {
+			: section === (original.done ? "completed" : "active"));
+	function navigate(i: Section) {
 		if (currentSection() !== i) history.pushState(null, "", sections[i].path);
 		setSection(i);
 		setMenu(null);
 		window.scrollTo(0, 0);
 	}
+	const handleHistory = useEffectEvent(() => {
+		if (editing && !finish()) {
+			history.pushState(null, "", sections[section].path);
+			document.querySelector("textarea")?.focus();
+			return;
+		}
+		setPurge(null);
+		const target = currentSection();
+		if (!target) history.replaceState(null, "", "/");
+		setSection(target ?? "all");
+		setDrawer(false);
+		setMenu(null);
+	});
 	useEffect(() => {
 		function sync() {
-			const i = currentSection();
-			if (i < 0) history.replaceState(null, "", "/");
-			setSection(Math.max(0, i));
-			setDrawer(false);
-			setMenu(null);
+			handleHistory();
 		}
+
 		function escapeMenu(e: KeyboardEvent) {
 			if (e.key === "Escape") setMenu(null);
 		}
@@ -98,28 +136,14 @@ export function App() {
 		const item = createTask(draft);
 		update((list) => [item, ...list]);
 		setDraft("");
-		if (section > 1) navigate(0);
-		if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-			requestAnimationFrame(() =>
-				document
-					.querySelector(".row")
-					?.animate(
-						[
-							{ backgroundColor: "#ceefdc" },
-							{ backgroundColor: "transparent" },
-						],
-						{ duration: 500 },
-					),
-			);
+		if (!showActive) navigate("all");
+		highlight(item.id);
 	}
 	function finish() {
 		if (!editing) return true;
 		const name = titleOf(text);
 		if (!name || conflict) return false;
-		if (name !== editing.name)
-			update((list) =>
-				list.map((t) => (t.id === editing.id ? { ...t, name } : t)),
-			);
+		if (name !== editing.name) update((list) => rename(list, editing.id, name));
 		setEditing(null);
 		return true;
 	}
@@ -141,6 +165,13 @@ export function App() {
 			setText(t.name);
 		},
 		toggle: (id: string) => {
+			const item = tasks.find((t) => t.id === id);
+			if (item) {
+				setNotice(
+					(item.done ? "Снова в работе — " : "Выполнено — ") + item.name,
+				);
+				highlight(id);
+			}
 			setMenu(null);
 			update((list) => toggle(list, id));
 		},
@@ -149,6 +180,7 @@ export function App() {
 			update((list) => restore(list, id));
 		},
 		remove: (t: Task) => {
+			setNotice("");
 			setMenu(null);
 			if (t.deleted) setPurge(t);
 			else update((list) => trash(list, t.id));
@@ -171,19 +203,22 @@ export function App() {
 		editing: editor ? editing?.id : undefined,
 		editor,
 	};
-	const emptyText = allDone
-		? "Все задачи выполнены!"
-		: [
-				"Здесь пока нет задач",
-				"Нет активных задач",
-				"Нет выполненных задач",
-				"Корзина пуста",
-			][section];
+	const [emptyText, hint] = allDone
+		? ["Все задачи выполнены!", "Можно немного отдохнуть."]
+		: {
+				all: ["Здесь пока нет задач", "Добавьте первое дело, чтобы начать."],
+				active: ["Нет активных задач", "Новые задачи появятся здесь."],
+				completed: [
+					"Нет выполненных задач",
+					"Отмечайте задачи выполненными, и они появятся здесь.",
+				],
+				trash: ["Корзина пуста", "Здесь можно восстановить удалённые задачи."],
+			}[section];
 	const EmptyIcon = allDone
 		? CircleCheck
-		: section === 3
-			? Trash2
-			: ClipboardList;
+		: section === "all"
+			? ClipboardList
+			: sections[section].icon;
 	return (
 		<div
 			className="app"
@@ -198,7 +233,7 @@ export function App() {
 			}}
 		>
 			<Navigation
-				index={section}
+				section={section}
 				counts={counts}
 				navigate={navigate}
 				add={startAdd}
@@ -217,18 +252,37 @@ export function App() {
 				<Brand />
 			</header>
 			<main>
+				<span className="sr-only" aria-live="polite">
+					{notice}
+				</span>
 				<div className="heading">
 					<h1>{sections[section].title}</h1>
-					{section === 3 && bin.length > 0 && (
-						<button
-							type="button"
-							className="danger clear-trash"
-							onClick={() => setPurge("all")}
-						>
-							<X size={17} aria-hidden="true" />
-							Очистить корзину
-						</button>
-					)}
+					<div className="heading-actions">
+						{section === "trash" && bin.length > 0 && (
+							<button
+								type="button"
+								className="danger clear-trash"
+								aria-label="Очистить корзину"
+								onClick={() => setPurge("all")}
+							>
+								<X size={17} aria-hidden="true" />
+								<span>
+									Очистить<span className="trash-word"> корзину</span>
+								</span>
+							</button>
+						)}
+						{!adding && (
+							<button
+								type="button"
+								className="add primary"
+								onClick={startAdd}
+								aria-label="Добавить задачу"
+							>
+								<Plus size={19} />
+								<span>Добавить задачу</span>
+							</button>
+						)}
+					</div>
 				</div>
 				{error && (
 					<div role="alert" className="warning">
@@ -266,15 +320,9 @@ export function App() {
 								onClick={() => {
 									if (!original || original.deleted) {
 										update((list) => [createTask(text), ...list]);
-										navigate(0);
+										navigate("all");
 									} else
-										update((list) =>
-											list.map((t) =>
-												t.id === original.id
-													? { ...t, name: titleOf(text) }
-													: t,
-											),
-										);
+										update((list) => rename(list, original.id, titleOf(text)));
 									setEditing(null);
 								}}
 							>
@@ -286,7 +334,7 @@ export function App() {
 					</div>
 				)}
 				{editing && !editingHere && editor}
-				{adding ? (
+				{adding && (
 					<Editor
 						value={draft}
 						change={setDraft}
@@ -296,20 +344,18 @@ export function App() {
 							setDraft("");
 						}}
 					/>
-				) : (
-					<button type="button" className="add" onClick={startAdd}>
-						<Plus />
-						Добавить задачу
-					</button>
 				)}
 				{(counts[section] === 0 || allDone) && !adding && (
-					<div className="empty">
+					<div className="empty" role="status">
 						<EmptyIcon size={34} strokeWidth={1.5} />
-						{emptyText}
+						<div>
+							<h2>{emptyText}</h2>
+							<p>{hint}</p>
+						</div>
 					</div>
 				)}
-				{section < 2 && <SortableRows items={todo} {...rowProps} />}
-				{section === 0 && done.length > 0 && (
+				{showActive && <TaskRows items={todo} {...rowProps} />}
+				{section === "all" && done.length > 0 && (
 					<button
 						type="button"
 						className="group"
@@ -320,11 +366,10 @@ export function App() {
 						Выполненные ({done.length})
 					</button>
 				)}
-				{(section === 2 || (section === 0 && !collapsed)) && (
-					<SortableRows items={done} {...rowProps} />
+				{(section === "completed" || (section === "all" && !collapsed)) && (
+					<TaskRows items={done} {...rowProps} />
 				)}
-				{section === 3 &&
-					bin.map((t) => <Row key={t.id} task={t} controls={controls} />)}
+				{section === "trash" && <TaskRows items={bin} trash {...rowProps} />}
 			</main>
 			<dialog
 				ref={confirm}

@@ -66,3 +66,12 @@ test("ручной порядок выполненных сохраняет да
 		[d.id, b.id],
 	);
 });
+test("порядок завершения и удаления при одинаковом времени браузера", () => {
+	const a = createTask("А"),
+		b = createTask("Б");
+	const stamp = Date.now() + 10000;
+	const list = toggle([{ ...a, done: stamp }, b], b.id);
+	assert.equal(completed(list)[0].id, b.id);
+	const deleted = trash([{ ...a, deleted: stamp }, b], b.id);
+	assert.ok(Number(deleted[1].deleted) > stamp);
+});

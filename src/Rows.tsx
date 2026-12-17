@@ -79,7 +79,7 @@ function RestoreButton({
 		</button>
 	);
 }
-export function Row({
+function Row({
 	task: t,
 	controls: c,
 	grip,
@@ -89,11 +89,17 @@ export function Row({
 	grip?: ReactNode;
 }) {
 	const expanded = c.menu === t.id;
+	const menuButton = useRef<HTMLButtonElement>(null);
+	const actions = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		if (expanded && menuButton.current?.matches(":focus-visible"))
+			actions.current?.querySelector("button")?.focus();
+	}, [expanded]);
 	const above = expanded && !t.deleted ? c.adjacent(t, -1) : undefined;
 	const below = expanded && !t.deleted ? c.adjacent(t, 1) : undefined;
 	return (
 		<div className={expanded ? "task expanded" : "task"}>
-			<div className="row">
+			<div className="row" data-task={t.id}>
 				{grip || <span />}
 				{t.deleted ? (
 					<RestoreButton task={t} restore={c.restore} />
@@ -123,6 +129,7 @@ export function Row({
 				<button
 					type="button"
 					className="icon more"
+					ref={menuButton}
 					aria-expanded={expanded}
 					aria-label={`Действия: ${t.name}`}
 					onClick={() => c.open(expanded ? null : t.id)}
@@ -131,7 +138,31 @@ export function Row({
 				</button>
 			</div>
 			{expanded && (
-				<div className="actions">
+				<div
+					className="actions"
+					role="toolbar"
+					aria-orientation="vertical"
+					aria-label="Действия с задачей"
+					ref={actions}
+					onKeyDown={(e) => {
+						if (e.key === "Escape") {
+							menuButton.current?.focus();
+							return;
+						}
+						if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+						const buttons = Array.from(
+							e.currentTarget.querySelectorAll("button"),
+						);
+						if (!(e.target instanceof HTMLButtonElement)) return;
+						const index = buttons.indexOf(e.target);
+						if (index < 0) return;
+						e.preventDefault();
+						buttons[
+							(index + (e.key === "ArrowUp" ? -1 : 1) + buttons.length) %
+								buttons.length
+						].focus();
+					}}
+				>
 					<strong>{t.name}</strong>
 					{t.deleted ? (
 						<button type="button" onClick={() => c.restore(t.id)}>
@@ -246,7 +277,52 @@ type ListProps = {
 	editing?: string;
 	editor: ReactNode;
 };
-export function SortableRows({
+// Разворачиваем длинные списки порциями. Данные и счётчики всегда полные.
+const batchSize = 300;
+export function TaskRows(props: ListProps & { trash?: boolean }) {
+	const { items, editing, controls } = props;
+	const [limit, setLimit] = useState(batchSize);
+	const sentinel = useRef<HTMLButtonElement>(null);
+	const visible = Math.max(
+		limit,
+		editing ? items.findIndex((t) => t.id === editing) + 1 : 0,
+	);
+	const more = items.length > visible;
+	useEffect(() => {
+		const node = sentinel.current;
+		if (!node || !more || !window.IntersectionObserver) return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting))
+					setLimit((n) => n + batchSize);
+			},
+			{ rootMargin: "600px 0px" },
+		);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, [more]);
+	const rows = more ? items.slice(0, visible) : items;
+	return (
+		<>
+			{props.trash ? (
+				rows.map((t) => <Row key={t.id} task={t} controls={controls} />)
+			) : (
+				<SortableRows {...props} items={rows} />
+			)}
+			{more && (
+				<button
+					ref={sentinel}
+					type="button"
+					className="load-more"
+					onClick={() => setLimit((n) => n + batchSize)}
+				>
+					Показать ещё
+				</button>
+			)}
+		</>
+	);
+}
+function SortableRows({
 	items,
 	disabled,
 	controls,
@@ -259,6 +335,16 @@ export function SortableRows({
 	const [pending, setPending] = useState<{ from: string; to: string } | null>(
 		null,
 	);
+	useEffect(() => {
+		if (!pending) return;
+		const cancel = () => setPending(null);
+		document.addEventListener("pointerdown", cancel, true);
+		window.addEventListener("blur", cancel);
+		return () => {
+			document.removeEventListener("pointerdown", cancel, true);
+			window.removeEventListener("blur", cancel);
+		};
+	}, [pending]);
 	const { move } = controls;
 	const fromIndex = pending
 		? items.findIndex((t) => t.id === pending.from)
@@ -311,7 +397,7 @@ export function SortableRows({
 					move(String(active.id), String(over.id));
 			}}
 		>
-			<div onPointerDownCapture={() => setPending(null)}>
+			<div>
 				<span role="status" className="sr-only">
 					{pending &&
 						`Позиция ${ordered.findIndex((t) => t.id === pending.from) + 1} из ${items.length}`}

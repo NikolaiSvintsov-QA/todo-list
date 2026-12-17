@@ -1,6 +1,7 @@
 const segmenter = new Intl.Segmenter("ru", { granularity: "grapheme" });
+export const singleLine = (value: string) => value.replace(/\r\n?|\n/g, " ");
 export function titleOf(value: string) {
-	const text = value.replace(/\r\n?|\n/g, " ").trim();
+	const text = singleLine(value).trim();
 	let count = 0;
 	for (const _ of segmenter.segment(text)) if (++count > 255) return "";
 	return text;
@@ -18,7 +19,16 @@ export type Task = {
 export function createTask(name: string): Task {
 	const title = titleOf(name);
 	if (!title) throw new Error("Недопустимое название задачи");
-	return { id: crypto.randomUUID(), name: title, done: null, deleted: null };
+	return {
+		id:
+			crypto.randomUUID?.() ??
+			Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+				b.toString(16).padStart(2, "0"),
+			).join(""),
+		name: title,
+		done: null,
+		deleted: null,
+	};
 }
 export const active = (list: Task[]) =>
 	list.filter((t) => !t.done && !t.deleted);
@@ -36,10 +46,20 @@ function remember(list: Task[], t: Task) {
 	const i = items.indexOf(t);
 	return { ...t, before: items[i - 1]?.id, after: items[i + 1]?.id };
 }
+// В браузере несколько быстрых действий могут иметь одинаковое время.
+function nextStamp(list: Task[], field: "deleted" | "done") {
+	return list.reduce(
+		(time, t) => Math.max(time, (t[field] ?? 0) + 1),
+		Date.now(),
+	);
+}
 export function trash(list: Task[], id: string) {
 	return list.map((t) =>
 		t.id === id
-			? { ...(t.done ? t : remember(list, t)), deleted: Date.now() }
+			? {
+					...(t.done ? t : remember(list, t)),
+					deleted: nextStamp(list, "deleted"),
+				}
 			: t,
 	);
 }
@@ -65,7 +85,7 @@ export function toggle(list: Task[], id: string) {
 	if (t.done)
 		return insertBack(list, { ...t, done: null, doneOrder: undefined });
 	return list.map((item) =>
-		item === t ? { ...remember(list, t), done: Date.now() } : item,
+		item === t ? { ...remember(list, t), done: nextStamp(list, "done") } : item,
 	);
 }
 export function move(list: Task[], from: string, to: string) {
@@ -87,4 +107,8 @@ export function move(list: Task[], from: string, to: string) {
 		]),
 	);
 	return list.map((t) => (t.done ? { ...t, doneOrder: ranks.get(t.id) } : t));
+}
+
+export function rename(list: Task[], id: string, name: string) {
+	return list.map((task) => (task.id === id ? { ...task, name } : task));
 }

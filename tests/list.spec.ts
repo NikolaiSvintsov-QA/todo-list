@@ -20,6 +20,14 @@ test("добавление, выполнение, удаление и повто
 	await expect(page.getByText("Покупки")).toHaveCount(0);
 	await page.getByRole("link", { name: "Корзина" }).click();
 	await expect(page.getByText("Покупки")).toBeVisible();
+	await page.getByRole("link", { name: /Все задачи/ }).click();
+	const work = page.getByRole("checkbox", { name: "Работа" });
+	for (let i = 0; i < 3; i++) await work.click();
+	await page.reload();
+	await expect(work).not.toBeChecked();
+	await expect(page.locator("main .name")).toHaveCount(2);
+	await expect(page.locator(".done")).toHaveCount(0);
+	await expect(page.getByText("Покупки")).toHaveCount(0);
 });
 
 test("мобильное меню, длинная строка и прямые ссылки", async ({
@@ -27,7 +35,7 @@ test("мобильное меню, длинная строка и прямые �
 }, info) => {
 	await page.setViewportSize({ width: 320, height: 568 });
 	await page
-		.getByText("Добавить задачу", { exact: true })
+		.getByRole("button", { name: "Добавить задачу", exact: true })
 		.filter({ visible: true })
 		.click();
 	const field = page.getByRole("textbox");
@@ -205,10 +213,14 @@ test("окончательное удаление требует подтвер�
 	await page.getByRole("button", { name: "Действия: Доклад" }).click();
 	await page.getByText("Удалить", { exact: true }).click();
 	await page.getByRole("link", { name: "Корзина" }).click();
-	await page.getByText("Очистить корзину", { exact: true }).click();
+	await page
+		.getByRole("button", { name: "Очистить корзину", exact: true })
+		.click();
 	await page.getByRole("dialog").getByText("Отмена").click();
 	await expect(page.getByText("Доклад", { exact: true })).toBeVisible();
-	await page.getByText("Очистить корзину", { exact: true }).click();
+	await page
+		.getByRole("button", { name: "Очистить корзину", exact: true })
+		.click();
 	await page.getByRole("dialog").getByText("Удалить навсегда").click();
 	await page.reload();
 	await expect(page.getByText("Корзина пуста")).toBeVisible();

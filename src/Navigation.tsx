@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
 import { CircleCheck, CirclePlay, List, Trash2, X, Plus } from "lucide-react";
 
-export const sections = [
-	{ path: "/", title: "Все задачи", icon: List },
-	{ path: "/active", title: "Активные", icon: CirclePlay },
-	{ path: "/completed", title: "Выполненные", icon: CircleCheck },
-	{ path: "/trash", title: "Корзина", icon: Trash2 },
-] as const;
+export const sections = {
+	all: { path: "/", title: "Все задачи", icon: List },
+	active: { path: "/active", title: "Активные", icon: CirclePlay },
+	completed: { path: "/completed", title: "Выполненные", icon: CircleCheck },
+	trash: { path: "/trash", title: "Корзина", icon: Trash2 },
+} as const;
+export type Section = keyof typeof sections;
+const keys = Object.keys(sections) as Section[];
 export function currentSection() {
-	return sections.findIndex((s) => s.path === window.location.pathname);
+	return keys.find((key) => sections[key].path === window.location.pathname);
 }
 export function Brand() {
 	return (
@@ -19,15 +21,15 @@ export function Brand() {
 	);
 }
 type Props = {
-	index: number;
-	counts: number[];
-	navigate: (i: number) => void;
+	section: Section;
+	counts: Record<Section, number>;
+	navigate: (i: Section) => void;
 	add: () => void;
 	open: boolean;
 	close: () => void;
 };
 export function Navigation({
-	index,
+	section,
 	counts,
 	navigate,
 	add,
@@ -37,28 +39,41 @@ export function Navigation({
 	const drawer = useRef<HTMLDialogElement>(null);
 	const touch = useRef(0);
 	useEffect(() => {
-		if (open) drawer.current?.showModal();
-		else drawer.current?.close();
-	}, [open]);
+		if (!open) {
+			drawer.current?.close();
+			return;
+		}
+		drawer.current?.showModal();
+		const desktop = matchMedia("(min-width:761px)");
+		const resized = () => {
+			if (desktop.matches) close();
+		};
+		desktop.addEventListener("change", resized);
+		return () => desktop.removeEventListener("change", resized);
+	}, [open, close]);
 	const links = (
 		<nav aria-label="Разделы">
-			{sections.map(({ path, title, icon: Icon }, i) => (
-				<a
-					key={path}
-					href={path}
-					aria-current={i === index ? "page" : undefined}
-					onClick={(e) => {
-						if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-						e.preventDefault();
-						navigate(i);
-						close();
-					}}
-				>
-					<Icon className="nav-icon" size={20} />
-					<span>{title}</span>
-					<small>{counts[i]}</small>
-				</a>
-			))}
+			{keys.map((i) => {
+				const { path, title, icon: Icon } = sections[i];
+				return (
+					<a
+						key={path}
+						data-section={i}
+						href={path}
+						aria-current={i === section ? "page" : undefined}
+						onClick={(e) => {
+							if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+							e.preventDefault();
+							navigate(i);
+							close();
+						}}
+					>
+						<Icon className="nav-icon" size={20} />
+						<span>{title}</span>
+						<small>{counts[i]}</small>
+					</a>
+				);
+			})}
 		</nav>
 	);
 	return (

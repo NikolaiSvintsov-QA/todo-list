@@ -15,7 +15,7 @@ async function seed(page: Page, count: number) {
 		);
 	}, count);
 	await page.reload();
-	await expect(page.locator("main .name")).toHaveCount(count);
+	await expect(page.locator("main .name")).toHaveCount(Math.min(count, 300));
 }
 
 test("250 задач, добавление 251-й, изменение и перезагрузка", async ({
@@ -227,11 +227,11 @@ test("разделы сохраняют положение заголовка и
 		.getByRole("button", { name: "Действия: Задача 2", exact: true })
 		.click();
 	await page.getByText("Удалить", { exact: true }).click();
-	for (const width of [1280, 768, 375, 320]) {
+	for (const width of [1280, 881, 768, 761, 601, 461, 430, 375, 320]) {
 		await page.setViewportSize({ width, height: 640 });
 		for (const open of [false, true]) {
 			if (open) {
-				await page.locator("main > .add").click();
+				await page.locator("main .add").click();
 				await page.getByRole("textbox").fill("Мой черновик");
 			}
 			const positions = () =>
@@ -244,7 +244,7 @@ test("разделы сохраняют положение заголовка и
 					};
 					return {
 						heading: point("h1"),
-						action: point("main > .add,main > .editor"),
+						action: point("main .add,main > .editor"),
 						row: point("main .name"),
 						nav: Array.from(
 							document.querySelectorAll("aside nav a span"),
@@ -381,3 +381,133 @@ test("подсказка восстановления и подтвержден�
 	await page.reload();
 	await expect(page.locator("main .name")).toHaveText(["Задача 1"]);
 });
+
+test("длинный список открывает последнюю задачу при прокрутке", async ({
+	page,
+}) => {
+	await seed(page, 650);
+	const more = page.locator(".load-more");
+	for (const n of [600, 650]) {
+		await more.scrollIntoViewIfNeeded();
+		await expect(page.locator("main .name")).toHaveCount(n);
+	}
+	await page.getByRole("checkbox", { name: "Задача 650" }).click();
+	await page.reload();
+	await expect(
+		page.getByRole("checkbox", { name: "Задача 650" }),
+	).toBeChecked();
+	await expect(page.locator('aside [data-section="all"] small')).toHaveText(
+		"650",
+	);
+});
+
+test("клик вне группы отменяет незавершённый перенос", async ({ page }) => {
+	await seed(page, 2);
+	const grip = page.locator(".grip").first();
+	await grip.press("Space");
+	await page.keyboard.press("ArrowDown");
+	await expect(page.locator(".name").first()).toHaveText("Задача 2");
+	await page.locator("main .add").click();
+	await page.keyboard.press("Escape");
+	await expect(page.locator(".name").first()).toHaveText("Задача 1");
+});
+
+test("пустые разделы, история браузера и сохранение черновика", async ({
+	page,
+}) => {
+	await page.goto("/unknown");
+	await expect(page).toHaveURL("/");
+	await expect(page.locator(".empty")).toContainText("Добавьте первое дело");
+	for (const [path, title] of [
+		["active", "Нет активных задач"],
+		["completed", "Нет выполненных задач"],
+		["trash", "Корзина пуста"],
+	]) {
+		await page.locator(`aside [data-section="${path}"]`).click();
+		await expect(page.locator(".empty h2")).toHaveText(title);
+	}
+	await page.locator("main .add").click();
+	const input = page.getByRole("textbox");
+	await input.fill("Встреча");
+	await page.goBack();
+	await expect(page).toHaveURL(/completed$/);
+	await expect(input).toHaveValue("Встреча");
+	await page.goForward();
+	await input.press("Enter");
+	await expect(page).toHaveURL("/");
+	await input.press("Escape");
+	await page.getByRole("checkbox").click();
+	await expect(page.locator(".empty h2")).toHaveText("Все задачи выполнены!");
+	await page.locator(".name").click();
+	await input.fill("");
+	await page.goBack();
+	await expect(input).toBeFocused();
+	await expect(page).toHaveURL("/");
+	await input.press("Escape");
+});
+
+test("после обновления меню и диалог закрыты, удаление не подтверждено", async ({
+	page,
+}) => {
+	await seed(page, 1);
+	await page.locator(".more").click();
+	await page.reload();
+	await expect(page.locator(".actions")).toHaveCount(0);
+	await page.locator(".more").click();
+	await page.getByText("Удалить", { exact: true }).click();
+	await page.goto("/trash");
+	await page.locator(".clear-trash").click();
+	await page.reload();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(page.locator(".name")).toHaveText("Задача 1");
+});
+
+test("повторная попытка после запрета чтения возвращает сохранённые задачи", async ({
+	page,
+}) => {
+	await seed(page, 2);
+	await page.addInitScript(() => {
+		const original = Storage.prototype.getItem;
+		Storage.prototype.getItem = function (key) {
+			if (this === localStorage)
+				throw new DOMException("Access denied", "SecurityError");
+			return original.call(this, key);
+		};
+		window.addEventListener("allow-read", () => {
+			Storage.prototype.getItem = original;
+		});
+	});
+	await page.reload();
+	const retry = page.getByText("Повторить попытку");
+	await retry.click();
+	await expect(page.getByRole("alert")).toBeVisible();
+	await page.evaluate(() => window.dispatchEvent(new Event("allow-read")));
+	await retry.click();
+	await expect(page.getByRole("alert")).toHaveCount(0);
+	await expect(page.locator(".name")).toHaveCount(2);
+});
+
+for (const recreate of [false, true])
+	test(`удаление во второй вкладке, создать копию — ${recreate}`, async ({
+		page,
+		context,
+	}) => {
+		await seed(page, 1);
+		const other = await context.newPage();
+		await other.goto("/");
+		await page.locator(".name").click();
+		await page.getByRole("textbox").fill("Изменения");
+		await other.locator(".more").click();
+		await other.getByText("Удалить", { exact: true }).click();
+		await page
+			.locator(".conflict")
+			.getByRole("button", {
+				name: recreate ? "Создать новую задачу" : "Отмена",
+			})
+			.click();
+		await page.reload();
+		await expect(page.locator(".name")).toHaveCount(recreate ? 1 : 0);
+		if (recreate) await expect(page.locator(".name")).toHaveText("Изменения");
+		await page.goto("/trash");
+		await expect(page.locator(".name")).toHaveText("Задача 1");
+	});
