@@ -1,5 +1,7 @@
 # Список задач
 
+[Открыть приложение](https://nikolaisvintsov-qa.github.io/todo-list/) · [Активные](https://nikolaisvintsov-qa.github.io/todo-list/active/) · [Выполненные](https://nikolaisvintsov-qa.github.io/todo-list/completed/) · [Корзина](https://nikolaisvintsov-qa.github.io/todo-list/trash/)
+
 Адаптивное приложение для личных дел на русском языке. Задачи хранятся в localStorage текущего браузера. После перезагрузки сохраняются названия, статусы, порядок и корзина. Очистка данных сайта удалит список.
 
 ## Возможности
@@ -21,7 +23,11 @@ npm ci
 npm run dev
 ```
 
-Откройте адрес, который напечатает Vite. Для просмотра производственной сборки выполните `npm run build`, затем `npm run preview`. При публикации настройте возврат `index.html` для прямых переходов на `/active`, `/completed` и `/trash`.
+Откройте адрес, который напечатает Vite. Для просмотра производственной сборки выполните `npm run build`, затем `npm run preview`. Локальная версия и опубликованный сайт хранят списки отдельно.
+
+## Публикация
+
+[GitHub Actions](.github/workflows/pages.yml) проверяет код и собирает приложение для GitHub Pages при изменении кода в `main`. Для прямого открытия разделов и перезагрузки страниц сборка создаёт отдельные точки входа в каталогах `active`, `completed` и `trash`.
 
 ## Управление
 
