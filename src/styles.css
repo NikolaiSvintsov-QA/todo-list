@@ -1,4 +1,5 @@
 :root {
+	scrollbar-gutter: stable;
 	font:
 		16px / 1.45 -apple-system,
 		BlinkMacSystemFont,
@@ -106,6 +107,7 @@ nav .nav-icon {
 	width: 21px;
 }
 nav a {
+	font-weight: 500;
 	width: 100%;
 	justify-content: flex-start;
 	gap: 13px;
@@ -116,7 +118,6 @@ nav a[aria-current],
 nav a[aria-current]:hover {
 	background: #d1f2e0;
 	color: #056340;
-	font-weight: 600;
 }
 nav small {
 	margin-left: auto;
@@ -166,6 +167,7 @@ h2 {
 	font-size: 20px;
 }
 .heading {
+	min-height: 42px;
 	margin-bottom: 13px;
 }
 main > .add {
@@ -497,6 +499,10 @@ button.danger:hover {
 	}
 	.heading {
 		margin: 0 9px 6px;
+	}
+	.heading .danger {
+		font-size: 14px;
+		padding-inline: 6px;
 	}
 	main > .add {
 		margin: 0 0 8px;

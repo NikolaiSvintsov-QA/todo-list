@@ -219,3 +219,56 @@ test("индикатор привязан к цели и исчезает вне
 		"Задача 3",
 	]);
 });
+
+test("разделы сохраняют положение заголовка и формы", async ({ page }) => {
+	await seed(page, 24);
+	await page.getByRole("checkbox", { name: "Задача 1", exact: true }).click();
+	await page
+		.getByRole("button", { name: "Действия: Задача 2", exact: true })
+		.click();
+	await page.getByText("Удалить", { exact: true }).click();
+	for (const width of [1280, 768, 375, 320]) {
+		await page.setViewportSize({ width, height: 640 });
+		for (const open of [false, true]) {
+			if (open) {
+				await page.locator("main > .add").click();
+				await page.getByRole("textbox").fill("Мой черновик");
+			}
+			const positions = () =>
+				page.evaluate(() => {
+					const point = (selector: string) => {
+						const element = document.querySelector(selector);
+						if (!element) throw new Error(selector);
+						const { x, y } = element.getBoundingClientRect();
+						return [x, y];
+					};
+					return {
+						heading: point("h1"),
+						action: point("main > .add,main > .editor"),
+						row: point("main .name"),
+						nav: Array.from(
+							document.querySelectorAll("aside nav a span"),
+							(node) => node.getBoundingClientRect().x,
+						),
+					};
+				});
+			const initial = await positions();
+			for (const name of ["Активные", "Выполненные", "Корзина", "Все задачи"]) {
+				if (width <= 760)
+					await page.getByRole("button", { name: "Открыть разделы" }).click();
+				await page.getByRole("link", { name: new RegExp(name) }).click();
+				await expect(
+					page.getByRole("heading", { name, exact: true }),
+				).toBeVisible();
+				if (open)
+					await expect(page.getByRole("textbox")).toHaveValue("Мой черновик");
+				expect.soft(await positions(), `${width} ${name}`).toEqual(initial);
+			}
+			if (open)
+				await page
+					.getByText("Отмена", { exact: true })
+					.filter({ visible: true })
+					.click();
+		}
+	}
+});

@@ -90,7 +90,7 @@ export function App() {
 	function startAdd() {
 		setAdding(true);
 		setMenu(null);
-		document.querySelector("main")?.scrollIntoView();
+		window.scrollTo(0, 0);
 		document.querySelector("textarea")?.focus();
 	}
 	function add() {
