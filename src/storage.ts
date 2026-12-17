@@ -94,6 +94,13 @@ export function mergeLists(base: Data, local: Data, remote: Data): Data | null {
 // При мгновенной перезагрузке браузер отменяет ожидание Web Lock.
 // Передаём новой странице только уже подтверждённое действие этой вкладки.
 const interruptedKey = `${key}:interrupted`;
+function clearInterrupted() {
+	try {
+		sessionStorage.removeItem(interruptedKey);
+	} catch {
+		/* Хранилище вкладки недоступно. */
+	}
+}
 function resume() {
 	try {
 		const saved = sessionStorage.getItem(interruptedKey);
@@ -130,21 +137,8 @@ export function useList() {
 				publish(fresh.error ? { ...state.current, error: fresh.error } : fresh);
 			}
 		}
-		function suspend() {
-			if (!writing.current) return;
-			try {
-				const { raw, data } = state.current;
-				sessionStorage.setItem(interruptedKey, JSON.stringify({ raw, data }));
-			} catch {
-				/* Страница уже закрывается. */
-			}
-		}
 		window.addEventListener("storage", sync);
-		window.addEventListener("pagehide", suspend);
-		return () => {
-			window.removeEventListener("storage", sync);
-			window.removeEventListener("pagehide", suspend);
-		};
+		return () => window.removeEventListener("storage", sync);
 	}, [publish]);
 
 	const save = useCallback(
@@ -152,9 +146,20 @@ export function useList() {
 			const previous = state.current;
 			pending.current = true;
 			publish({ ...previous, data });
-			if (writing.current || (previous.error && !retry)) return;
+			if (previous.error && !retry) return;
+			// При перезагрузке Firefox может начать чтение раньше обработчика pagehide.
+			try {
+				sessionStorage.setItem(
+					interruptedKey,
+					JSON.stringify({ raw: previous.raw, data }),
+				);
+			} catch {
+				clearInterrupted();
+			}
+			if (writing.current) return;
 			writing.current = true;
 			function fail(error: string) {
+				clearInterrupted();
 				writing.current = false;
 				publish({ ...state.current, error });
 			}
@@ -180,11 +185,7 @@ export function useList() {
 				try {
 					const raw = JSON.stringify(next);
 					localStorage.setItem(key, raw);
-					try {
-						sessionStorage.removeItem(interruptedKey);
-					} catch {
-						/* Основная запись уже выполнена. */
-					}
+					clearInterrupted();
 					pending.current = false;
 					writing.current = false;
 					publish({ data: next, raw, error: "" });
