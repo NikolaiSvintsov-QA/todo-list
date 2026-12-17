@@ -1,0 +1,262 @@
+import {
+	type ReactNode,
+	type KeyboardEvent,
+	useState,
+	useLayoutEffect,
+	useRef,
+} from "react";
+import {
+	Check,
+	Ellipsis,
+	GripVertical,
+	Pencil,
+	Trash2,
+	Undo2,
+} from "lucide-react";
+import {
+	DndContext,
+	PointerSensor,
+	useSensor,
+	useSensors,
+	closestCenter,
+	pointerWithin,
+} from "@dnd-kit/core";
+import {
+	SortableContext,
+	useSortable,
+	verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { type Task, move as previewMove } from "./tasks";
+
+type Controls = {
+	menu: string | null;
+	open: (id: string | null) => void;
+	edit: (task: Task) => void;
+	toggle: (id: string) => void;
+	remove: (task: Task) => void;
+	restore: (id: string) => void;
+};
+export function Row({
+	task: t,
+	controls: c,
+	grip,
+}: {
+	task: Task;
+	controls: Controls;
+	grip?: ReactNode;
+}) {
+	const expanded = c.menu === t.id;
+	return (
+		<div className={expanded ? "task expanded" : "task"}>
+			<div className="row">
+				{grip || <span />}
+				{t.deleted ? (
+					<button
+						type="button"
+						className="icon"
+						aria-label={`Восстановить: ${t.name}`}
+						onClick={() => c.restore(t.id)}
+					>
+						<Undo2 />
+					</button>
+				) : (
+					<label className="check">
+						<input
+							type="checkbox"
+							checked={!!t.done}
+							onChange={() => c.toggle(t.id)}
+							aria-label={t.name}
+						/>
+						<span>
+							<Check size={15} />
+						</span>
+					</label>
+				)}
+				<button
+					type="button"
+					title={t.name}
+					className={t.done ? "name done" : "name"}
+					onClick={() =>
+						t.deleted ? c.open(expanded ? null : t.id) : c.edit(t)
+					}
+				>
+					{t.name}
+				</button>
+				<button
+					type="button"
+					className="icon more"
+					aria-expanded={expanded}
+					aria-label={`Действия: ${t.name}`}
+					onClick={() => c.open(expanded ? null : t.id)}
+				>
+					<Ellipsis />
+				</button>
+			</div>
+			{expanded && (
+				<div className="actions">
+					<strong>{t.name}</strong>
+					{t.deleted ? (
+						<button type="button" onClick={() => c.restore(t.id)}>
+							<Undo2 />
+							Восстановить
+						</button>
+					) : (
+						<button type="button" onClick={() => c.edit(t)}>
+							<Pencil />
+							Редактировать
+						</button>
+					)}
+					<button type="button" className="danger" onClick={() => c.remove(t)}>
+						<Trash2 />
+						{t.deleted ? "Удалить навсегда" : "Удалить"}
+					</button>
+				</div>
+			)}
+		</div>
+	);
+}
+function SortableRow({
+	task,
+	controls,
+	position,
+	onKeyDown,
+}: {
+	task: Task;
+	controls: Controls;
+	position?: number;
+	onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+}) {
+	const grip = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		if (position !== undefined) grip.current?.focus();
+	}, [position]);
+	const {
+		attributes,
+		listeners,
+		setNodeRef,
+		setActivatorNodeRef,
+		transform,
+		transition,
+		isDragging,
+	} = useSortable({ id: task.id });
+	return (
+		<div
+			ref={setNodeRef}
+			className={isDragging || position !== undefined ? "dragging" : ""}
+			style={{ transform: CSS.Translate.toString(transform), transition }}
+		>
+			<Row
+				task={task}
+				controls={controls}
+				grip={
+					<button
+						type="button"
+						ref={(node) => {
+							grip.current = node;
+							setActivatorNodeRef(node);
+						}}
+						{...attributes}
+						{...listeners}
+						onKeyDown={onKeyDown}
+						aria-pressed={position !== undefined || isDragging}
+						aria-label={`Переместить: ${task.name}`}
+						className="icon grip"
+					>
+						<GripVertical />
+					</button>
+				}
+			/>
+		</div>
+	);
+}
+type ListProps = {
+	items: Task[];
+	controls: Controls;
+	editing?: string;
+	editor: ReactNode;
+	move: (from: string, to: string) => void;
+};
+export function ActiveRows({
+	items,
+	controls,
+	editing,
+	editor,
+	move,
+}: ListProps) {
+	const sensors = useSensors(
+		useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+	);
+	const [pending, setPending] = useState<{ from: string; to: string } | null>(
+		null,
+	);
+	const ordered = pending
+		? previewMove(items, pending.from, pending.to)
+		: items;
+	function keyboard(event: KeyboardEvent<HTMLButtonElement>, id: string) {
+		const key = event.key;
+		if (key === " " || key === "Enter") {
+			event.preventDefault();
+			if (event.repeat) return;
+			if (pending?.from === id) {
+				if (id !== pending.to) move(id, pending.to);
+				setPending(null);
+			} else {
+				controls.open(null);
+				setPending({ from: id, to: id });
+			}
+			return;
+		}
+		if (pending?.from !== id) return;
+		if (key === "Escape" || key === "Tab") setPending(null);
+		if (key !== "ArrowUp" && key !== "ArrowDown") return;
+		event.preventDefault();
+		const index = items.findIndex((t) => t.id === pending.to);
+		const target = items[index + (key === "ArrowUp" ? -1 : 1)];
+		if (target) setPending({ from: id, to: target.id });
+	}
+	return (
+		<DndContext
+			sensors={sensors}
+			collisionDetection={(args) =>
+				args.pointerCoordinates ? pointerWithin(args) : closestCenter(args)
+			}
+			accessibility={{
+				screenReaderInstructions: {
+					draggable:
+						"Пробел — поднять или опустить, стрелки — переместить, Escape — отменить.",
+				},
+			}}
+			onDragStart={() => {
+				setPending(null);
+				controls.open(null);
+			}}
+			onDragEnd={({ active, over }) => {
+				if (over && active.id !== over.id)
+					move(String(active.id), String(over.id));
+			}}
+		>
+			<div onPointerDownCapture={() => setPending(null)}>
+				<span role="status" className="sr-only">
+					{pending &&
+						`Позиция ${ordered.findIndex((t) => t.id === pending.from) + 1} из ${items.length}`}
+				</span>
+				<SortableContext items={ordered} strategy={verticalListSortingStrategy}>
+					{ordered.map((t, index) =>
+						t.id === editing ? (
+							editor
+						) : (
+							<SortableRow
+								key={t.id}
+								task={t}
+								controls={controls}
+								position={pending?.from === t.id ? index : undefined}
+								onKeyDown={(e) => keyboard(e, t.id)}
+							/>
+						),
+					)}
+				</SortableContext>
+			</div>
+		</DndContext>
+	);
+}
